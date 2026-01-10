@@ -1,0 +1,93 @@
+name: Reusable - Java Maven CI
+
+on:
+  workflow_call:
+    inputs:
+      java_version:
+        required: false
+        type: string
+        default: "17"
+      maven_args:
+        required: false
+        type: string
+        default: "-B -ntp test"
+      working_directory:
+        required: false
+        type: string
+        default: "."
+      upload_artifacts:
+        required: false
+        type: boolean
+        default: true
+    outputs:
+      build_status:
+        description: "Build outcome"
+        value: ${{ jobs.ci.outputs.build_status }}
+      build_time:
+        description: "Build duration in seconds"
+        value: ${{ jobs.ci.outputs.build_time }}
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    outputs:
+      build_status: ${{ steps.build.outcome }}
+      build_time: ${{ steps.timing.outputs.duration }}
+
+    steps:
+      - name: Record start time
+        id: start-time
+        run: echo "start=$(date +%s)" >> $GITHUB_OUTPUT
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java_version }}
+          cache: maven
+
+      - name: Print Environment
+        working-directory: ${{ inputs.working_directory }}
+        run: |
+          echo "::group::Build Environment"
+          echo "Java: $(java -version 2>&1 | head -n 1)"
+          echo "Maven: $(mvn -version | head -n 1)"
+          echo "::endgroup::"
+
+      - name: Build & Test
+        id: build
+        working-directory: ${{ inputs.working_directory }}
+        run: mvn ${{ inputs.maven_args }}
+
+      - name: Calculate Build Time
+        id: timing
+        if: always()
+        run: |
+          END=$(date +%s)
+          DURATION=$((END - ${{ steps.start-time.outputs.start }}))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          echo "::notice::Build completed in ${DURATION} seconds"
+
+      - name: Upload Artifacts
+        if: inputs.upload_artifacts && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-artifacts
+          path: |
+            ${{ inputs.working_directory }}/target/**/*.jar
+            ${{ inputs.working_directory }}/target/surefire-reports/**
+            ${{ inputs.working_directory }}/target/site/jacoco/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Build Summary
+        if: always()
+        run: |
+          echo "### Build Summary 🏗️" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **Status**: ${{ steps.build.outcome }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Duration**: ${{ steps.timing.outputs.duration }}s" >> $GITHUB_STEP_SUMMARY
+          echo "- **Java**: ${{ inputs.java_version }}" >> $GITHUB_STEP_SUMMARY
