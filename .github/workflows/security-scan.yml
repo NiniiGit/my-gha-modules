@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Dependency Check (OWASP)
         working-directory: ${{ inputs.working_directory }}
@@ -32,18 +34,43 @@ jobs:
 
           echo "::endgroup::"
 
+      - name: Determine Secret Scan Range
+        id: trufflehog-range
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          else
+            BASE_SHA="${{ github.event.before }}"
+            HEAD_SHA="${{ github.sha }}"
+          fi
+
+          echo "base=$BASE_SHA" >> "$GITHUB_OUTPUT"
+          echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || [ "$BASE_SHA" = "$HEAD_SHA" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Secret Scanning
+        if: steps.trufflehog-range.outputs.skip != 'true'
         uses: trufflesecurity/trufflehog@main
         with:
           path: ./
-          base: ${{ github.event.repository.default_branch }}
-          head: HEAD
+          base: ${{ steps.trufflehog-range.outputs.base }}
+          head: ${{ steps.trufflehog-range.outputs.head }}
 
       - name: Security Summary
         run: |
           echo "### Security Scan 🔐" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "- Dependency vulnerabilities: Analyzed" >> $GITHUB_STEP_SUMMARY
-          echo "- Secret scanning: Completed" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ steps.trufflehog-range.outputs.skip }}" = "true" ]; then
+            echo "- Secret scanning: Skipped (no diff range)" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "- Secret scanning: Completed" >> $GITHUB_STEP_SUMMARY
+          fi
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "⚠️ Replace with Checkmarx SAST/SCA for production" >> $GITHUB_STEP_SUMMARY
