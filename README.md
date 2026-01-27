@@ -1,4 +1,4 @@
-# medica-gha-modules
+# my-gha-modules
 
 Reusable GitHub Actions workflows for Java/Maven CI, Sonar scanning, and security checks.
 
